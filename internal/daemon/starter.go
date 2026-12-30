@@ -91,6 +91,15 @@ repeat_interval = "%s"
 # notify_when_clean = true # also send a short "all good" when nothing is found
 `, short(defaultKernelWindow), short(config.DefaultBootSummaryDelay))
 
+	limits := defaults.Check.Limits()
+	fmt.Fprintf(&b, `
+[check]
+# "health check" says busy at or above any of these
+# memory = %g              # %% used
+# cpu = %g                 # %% of all CPUs, right now
+# cpu_temp = %g            # °C
+`, limits.Memory, limits.CPU, limits.CPUTemp)
+
 	_, err = f.WriteString(b.String())
 	return err
 }
