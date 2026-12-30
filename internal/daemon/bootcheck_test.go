@@ -6,6 +6,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/joaovictornsv/healthd/internal/alert"
 	"github.com/joaovictornsv/healthd/internal/api"
 	"github.com/joaovictornsv/healthd/internal/config"
 	"github.com/joaovictornsv/healthd/internal/metrics"
@@ -341,5 +342,53 @@ func TestKernelPatterns(t *testing.T) {
 	k.ExtraPatternsAt = map[string][]string{"warn": {"x"}}
 	if _, err := kernelPatterns(k); err == nil || !strings.Contains(err.Error(), "extra_patterns_at") {
 		t.Errorf("err = %v, want an extra_patterns_at error", err)
+	}
+}
+
+func memLimitBacklog() metrics.Backlog {
+	bl := cleanBacklog()
+	bl.Previous.Count = 3
+	bl.Previous.Groups = map[string]metrics.GroupFindings{metrics.GroupMemLimit: {
+		Count: 3, First: burstAt, Last: burstAt, Sample: "aws (pid 1) killed at the memory limit of container 3dcf936fe02a"}}
+	return bl
+}
+
+func TestBootCheckMemLimitIsWarning(t *testing.T) {
+	for name, opts := range map[string]bootOptions{"summary": summaryOn, "no summary": {}} {
+		b, s := newBootCheck(fakeMeta{}, bootStart), &sink{}
+		b.check(bootStart.Add(3*time.Minute), opts, memLimitBacklog(), s.send, s.addEvent)
+		if len(s.sent) != 1 || len(s.events) != 1 {
+			t.Fatalf("%s: %d sent, %d events; want 1 each", name, len(s.sent), len(s.events))
+		}
+		if m := s.sent[0]; m.Urgency != notify.Normal || m.Sound != notify.SoundFiring || !strings.Contains(m.Title, "memory limit") ||
+			!strings.Contains(m.Body, "Previous boot: 3 memory limit kills (first at 08:43:06") || !strings.Contains(m.Body, "container 3dcf936fe02a") {
+			t.Errorf("%s: message = %+v", name, m)
+		}
+		if s.events[0].Critical {
+			t.Errorf("%s: event is critical", name)
+		}
+	}
+
+	// An error in this boot makes the whole summary critical.
+	b, s := newBootCheck(fakeMeta{}, bootStart), &sink{}
+	bl := memLimitBacklog()
+	bl.Current.Count = 1
+	bl.Current.Groups = map[string]metrics.GroupFindings{metrics.GroupKernel: {Count: 1, First: bootStart}}
+	b.check(bootStart.Add(3*time.Minute), summaryOn, bl, s.send, s.addEvent)
+	if len(s.sent) != 1 || s.sent[0].Urgency != notify.Critical || !s.events[0].Critical {
+		t.Errorf("sent = %+v, events = %+v", s.sent, s.events)
+	}
+}
+
+func TestKernelWarningMessage(t *testing.T) {
+	kill := metrics.KernelEvent{Count: 1, Group: metrics.GroupMemLimit, Message: "aws (pid 1) killed at the memory limit of container 3dcf936fe02a"}
+	ind := &indicator{spec: spec{id: "kernel", kind: "kernel", name: "Kernel", unit: "errors", rule: alert.Rule{FireAt: 1, ResolveAt: 1, CriticalAt: fptr(1)}}}
+	ind.reading = metrics.Reading{Value: 1, Detail: map[string]any{"recent": []metrics.KernelEvent{kill}}}
+	m := message(ind, alert.Fired, nil)
+	if m.Urgency != notify.Normal || !strings.Contains(m.Title, "memory limit") || m.Body != kill.Message {
+		t.Errorf("message = %+v", m)
+	}
+	if got := summary(ind, alert.Fired); got != "Memory limit: "+kill.Message {
+		t.Errorf("summary = %q", got)
 	}
 }

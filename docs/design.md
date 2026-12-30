@@ -105,7 +105,7 @@ Temperature defaults come from the hardware's own limits when available (hwmon `
 | Memory | 90% | 2 min | 80% | 97% |
 | Swap | 80% | 5 min | 60% | — |
 | Disk usage | 85% | 5 min | 80% | 95% |
-| Kernel errors | ≥ 1 match in 5 min | — | 0 | always critical |
+| Kernel errors | ≥ 1 match in 5 min | — | 0 | always critical, except memory limit kills (warning) |
 
 Repeat interval: 10 minutes. The status API reports where each threshold came from: `hardware`, `default` or `config`.
 
@@ -127,6 +127,10 @@ Built-in, error level (priority ≤ 3, `err`):
 - storage: `i/o error`, `blk_update_request`, `nvme.*(timeout|reset|error)`, `ata\d+.*(failed|error|exception|hard resetting)`
 - filesystems: `ext4-fs error`, `btrfs.*(error|corrupt)`, `xfs.*(error|corrupt|shutdown)`
 - hardware: `thermal`, `throttl`, `mce:`, `hardware error`
+
+Memory limit kills, down to `info`:
+
+- `^oom-kill:constraint=CONSTRAINT_MEMCG,`: a container or service (cgroup) hit its own memory limit and the kernel killed a process in it. The machine isn't out of memory, so this is a warning, not critical, both live and in the boot check. A system-wide `Out of memory: Killed process …` stays critical. The message is rewritten to name the process and the container (by ID, all the kernel knows) or service: `aws (pid 484816) killed at the memory limit of container 3dcf936fe02a`. The kernel's second line for the same kill, `Memory cgroup out of memory: …`, is on the built-in ignore list so it counts once. Kernels before 5.0 don't log the first line, so these kills aren't reported there. `ignore_patterns` sees the raw line: `"CONSTRAINT_MEMCG"` turns them all off, `"oom_memcg=.*/myapp\\.service"` only one.
 
 PCIe link errors, down to `info` (on by default, `pcie_errors = false` turns them off):
 
@@ -154,6 +158,7 @@ Findings are kept per boot and per pattern group (count, first and last time, fi
 **Summary notification.** A while after healthd starts (`delay`, default 3 minutes, so the first minutes of the session are covered too), healthd sends one notification:
 
 - errors found: critical urgency, one line per boot, e.g. `Previous boot: 1,601 PCIe link errors (first at 08:43:06)`, plus where to look (`health` kernel view, `journalctl -k -b -1`)
+- only memory limit kills found: the same, but as a normal-urgency warning
 - nothing found: a low-urgency `Boot check: all good` (`notify_when_clean = false` silences it)
 
 **Alert model.** Backlog findings don't go through the alert engine. The kernel indicator counts matches in a sliding window, which a finding from before login has already left, and keeping an alert firing for it would repeat every `repeat_interval` for the whole boot. So each finding is delivered once, keyed by boot ID in the history database (`meta` table):

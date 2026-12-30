@@ -37,6 +37,9 @@ func summary(ind *indicator, ev alert.Event) string {
 	name := ind.displayName()
 	switch ev {
 	case alert.Fired:
+		if ind.kind == "kernel" {
+			return "Memory limit: " + strings.Join(kernelLines(ind, 1), "")
+		}
 		return fmt.Sprintf("%s %s: %s (alert at %s)", name, ind.badWord(), ind.value(), ind.threshold(ind.rule.FireAt))
 	case alert.Escalated:
 		return fmt.Sprintf("%s critical: %s (critical at %s)", name, ind.value(), ind.threshold(*ind.rule.CriticalAt))
@@ -69,6 +72,11 @@ func message(ind *indicator, ev alert.Event, top []metrics.Proc) notify.Message 
 	var body []string
 	switch ev {
 	case alert.Fired:
+		if ind.kind == "kernel" {
+			// Only memory limit kills fire without being critical.
+			m.Title = "⚠️ Process killed at its memory limit"
+			break
+		}
 		m.Title = fmt.Sprintf("%s %s %s", icon(ind), name, ind.badWord())
 		line := fmt.Sprintf("%s is at %s", name, ind.value())
 		if ind.rule.For > 0 {
@@ -80,6 +88,9 @@ func message(ind *indicator, ev alert.Event, top []metrics.Proc) notify.Message 
 		body = append(body, fmt.Sprintf("%s is at %s (critical at %s).", name, ind.value(), ind.threshold(*ind.rule.CriticalAt)))
 	case alert.Repeated:
 		state := "still " + ind.badWord()
+		if ind.kind == "kernel" {
+			state = "still has warnings"
+		}
 		if ind.alert.Critical {
 			state = "still critical"
 		}
@@ -121,21 +132,25 @@ func advice(ind *indicator) []string {
 	case "battery":
 		return []string{ind.reading.Status + ". Connect power."}
 	case "kernel":
-		var lines []string
-		if recent, ok := ind.reading.Detail["recent"].([]metrics.KernelEvent); ok {
-			for _, e := range recent[:min(3, len(recent))] {
-				line := truncate(e.Message, 160)
-				if e.Count > 1 {
-					line += fmt.Sprintf(" (×%s)", api.Thousands(e.Count))
-				}
-				lines = append(lines, line)
-			}
-		}
-		return lines
+		return kernelLines(ind, 3)
 	case "disk_usage":
 		return []string{ind.reading.Status + " used."}
 	}
 	return nil
+}
+
+// kernelLines are the last n bursts of kernel messages, newest first.
+func kernelLines(ind *indicator, n int) []string {
+	var lines []string
+	recent, _ := ind.reading.Detail["recent"].([]metrics.KernelEvent)
+	for _, e := range recent[:min(n, len(recent))] {
+		line := truncate(e.Message, 160)
+		if e.Count > 1 {
+			line += fmt.Sprintf(" (×%s)", api.Thousands(e.Count))
+		}
+		lines = append(lines, line)
+	}
+	return lines
 }
 
 func procLine(kind string, p metrics.Proc) string {

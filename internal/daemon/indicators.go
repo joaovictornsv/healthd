@@ -135,8 +135,9 @@ func buildSpecs(cfg *config.Config, h hw.Hardware, kernel *metrics.KernelWatcher
 		}
 		specs = append(specs, spec{
 			id: "kernel", kind: "kernel", name: "Kernel", unit: "errors",
-			// Any matching error fires straight away as critical, and resolves
-			// once no new one has arrived for the whole window.
+			// Any matching error fires straight away as critical (memory limit
+			// kills as a warning, see WarnOnly), and resolves once no new one
+			// has arrived for the whole window.
 			rule:   alert.Rule{FireAt: 1, ResolveAt: 1, CriticalAt: fptr(1), Repeat: repeat},
 			source: "default",
 			read:   func() (metrics.Reading, error) { return kernelReading(kernel, window) },
@@ -150,17 +151,18 @@ func kernelReading(k *metrics.KernelWatcher, window time.Duration) (metrics.Read
 	if problem != "" {
 		return metrics.Reading{}, fmt.Errorf("%s", problem)
 	}
-	n := k.Count(window)
+	n, critical := k.Count(window)
 	status := fmt.Sprintf("no errors in the last %s", metrics.Duration(window))
 	if n > 0 {
 		status = fmt.Sprintf("%d in the last %s", n, metrics.Duration(window))
 	}
 	recent := k.Recent(24*time.Hour, 5)
 	return metrics.Reading{
-		Value:  float64(n),
-		Active: true,
-		Status: status,
-		Detail: map[string]any{"source": source, "recent": recent, "backlog": k.Backlog()},
+		Value:    float64(n),
+		Active:   true,
+		WarnOnly: critical == 0,
+		Status:   status,
+		Detail:   map[string]any{"source": source, "recent": recent, "backlog": k.Backlog()},
 	}, nil
 }
 
@@ -180,6 +182,7 @@ func kernelPatterns(k config.Kernel) ([]metrics.KernelPattern, error) {
 	if k.PCIeEnabled() {
 		add(metrics.PCIePatterns, metrics.PrioInfo, metrics.GroupPCIe)
 	}
+	add(metrics.MemLimitPatterns, metrics.PrioInfo, metrics.GroupMemLimit)
 	add(metrics.DefaultKernelPatterns, metrics.PrioErr, metrics.GroupKernel)
 	add(k.ExtraPatterns, metrics.PrioErr, metrics.GroupKernel)
 	names := make([]string, 0, len(k.ExtraPatternsAt))
