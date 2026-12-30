@@ -147,13 +147,13 @@ func singleCard(ind api.Indicator, w int) []string {
 	switch ind.Kind {
 	case "memory", "swap", "disk_usage":
 		head += "  " + muted.Render(ind.Status)
-	case "battery":
+	case "battery", "battery_charge":
 		head += "  " + muted.Render(firstPart(ind.Status))
 	}
 	lines := []string{spread(head, stateLabel(ind), w)}
 
 	switch ind.Kind {
-	case "battery", "disk_usage":
+	case "battery", "battery_charge", "disk_usage":
 		v := 0.0
 		if ind.Value != nil {
 			v = *ind.Value

@@ -44,6 +44,13 @@ func (t Threshold) IsEnabled() bool {
 	return t.Enabled == nil || *t.Enabled
 }
 
+type Battery struct {
+	Threshold
+	// UnplugAt sends a reminder to unplug the charger once the battery
+	// reaches this level. Unset = off.
+	UnplugAt *float64 `toml:"unplug_at"`
+}
+
 type CPUTemp struct {
 	Threshold
 	Sensor string `toml:"sensor"`
@@ -116,7 +123,7 @@ type Config struct {
 	RepeatInterval Duration `toml:"repeat_interval"`
 	Notify         Notify   `toml:"notify"`
 
-	Battery   Threshold `toml:"battery"`
+	Battery   Battery   `toml:"battery"`
 	CPUTemp   CPUTemp   `toml:"cpu_temp"`
 	DiskTemp  Threshold `toml:"disk_temp"`
 	CPULoad   Threshold `toml:"cpu_load"`
@@ -153,6 +160,9 @@ func Load(path string) (cfg *Config, exists bool, warnings []string, err error) 
 	}
 	if cfg.SampleInterval.Duration < time.Second {
 		return nil, true, nil, fmt.Errorf("sample_interval must be at least 1s")
+	}
+	if v := cfg.Battery.UnplugAt; v != nil && (*v <= 0 || *v > 100) {
+		return nil, true, nil, fmt.Errorf("battery.unplug_at must be above 0 and at most 100")
 	}
 	if cfg.Kernel.BootSummary.DelayOrDefault() < 0 {
 		return nil, true, nil, fmt.Errorf("kernel.boot_summary.delay must not be negative")

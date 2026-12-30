@@ -52,7 +52,18 @@ func buildSpecs(cfg *config.Config, h hw.Hardware, kernel *metrics.KernelWatcher
 			rule:   alert.Rule{Below: true, FireAt: 20, ResolveAt: 25, CriticalAt: fptr(10)},
 			source: "default",
 			read:   func() (metrics.Reading, error) { return metrics.Battery(bats) },
-		}, cfg.Battery)
+		}, cfg.Battery.Threshold)
+
+		if at := cfg.Battery.UnplugAt; at != nil && cfg.Battery.IsEnabled() {
+			specs = append(specs, spec{
+				id: "battery_charge", kind: "battery_charge", name: "Charger", unit: "%",
+				// Reminds once per charge: no Repeat, and ResolveAt 0 keeps it
+				// firing until the charger is unplugged, which clears it silently.
+				rule:   alert.Rule{FireAt: *at},
+				source: "config",
+				read:   func() (metrics.Reading, error) { return metrics.BatteryCharge(bats) },
+			})
+		}
 	}
 
 	if s := h.CPUTemp; s != nil {

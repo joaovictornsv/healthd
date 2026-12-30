@@ -232,7 +232,7 @@ func contextPanel(ind api.Indicator, w int) []string {
 			}
 			lines = append(lines, fmt.Sprintf("   %-20s %10s", truncate(p.name, 20), amount))
 		}
-	case "battery":
+	case "battery", "battery_charge":
 		lines = append(lines, " "+bold.Render("Battery"), "   "+ind.Status)
 		if c, ok := detailFloat(ind, "cycle_count"); ok {
 			lines = append(lines, fmt.Sprintf("   %.0f charge cycles", c))
