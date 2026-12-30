@@ -33,11 +33,12 @@ healthd (background service)
   └─ HTTP/JSON API on a unix socket
 
 health (client)
-  └─ connects to the socket → live values, sparklines, alerts, snooze
+  ├─ connects to the socket → live values, sparklines, alerts, snooze
+  └─ check, top: read /proc and /sys directly, without healthd
 ```
 
 - **healthd** runs as a `systemd --user` service so it has the session environment (D-Bus address). It can also run from a terminal or any other user-service manager.
-- **health** is a client only. Closing it does not affect monitoring.
+- **health** does no monitoring of its own, so closing it does not affect alerts. `health check` and `health top` take a one-off measurement and work without `healthd`.
 - Socket: `$XDG_RUNTIME_DIR/healthd.sock` (fallback `/tmp/healthd-<uid>.sock`), mode `0600`.
 
 ## Stack
@@ -90,7 +91,7 @@ Same engine for every indicator:
 - **Repeat** a reminder every `repeat_interval` while firing
 - **RESOLVED** notification when the value goes back past `resolve_at` (hysteresis avoids flapping)
 
-Direction depends on the indicator: most fire when the value goes **above** the threshold; battery fires when it goes **below**. Battery alerts only apply while discharging; plugging in clears them silently. The optional unplug reminder (`battery.unplug_at`, indicator `battery_charge`) is the opposite: it only applies while the charger is connected, fires once per charge without repeating, and unplugging clears it silently.
+Direction depends on the indicator: most fire when the value goes **above** the threshold; battery fires when it goes **below**. Battery alerts only apply while discharging; plugging in clears them silently. The optional unplug reminder (`battery.unplug_at`, indicator `battery_charge`) is the opposite: it only applies while the charger is connected, fires once per charge without repeating, and unplugging clears it silently. `enabled = false` under `[battery]` turns off both.
 
 Kernel errors logged before healthd started (earlier in this boot, or in the previous boot) don't go through this engine; see [Boot check](#boot-check).
 
@@ -207,7 +208,7 @@ sound = true
 
 [tray]
 # enabled = true
-# show = "always"         # or "alerts"
+# show = "always"         # or "alerts": only while an alert is active (not the unplug reminder)
 # terminal = ["kitty", "-e"]
 
 [cpu_temp]
@@ -242,7 +243,7 @@ fire_at = 90
 # cpu_temp = 90
 ```
 
-Every indicator section accepts `enabled`, `fire_at`, `for`, `resolve_at`, `critical_at`, `critical_for`.
+Every indicator section except `[kernel]` accepts `enabled`, `fire_at`, `for`, `resolve_at`, `critical_at`, `critical_for`. `[kernel]` accepts `enabled`, `window` (how long a match counts, default 5 minutes) and the options above.
 
 ## History
 
@@ -250,7 +251,7 @@ Every indicator section accepts `enabled`, `fire_at`, `for`, `resolve_at`, `crit
 - **SQLite** at `$XDG_STATE_HOME/healthd/history.db` (default `~/.local/state/healthd/history.db`):
   - raw samples: 24 hours
   - 1-minute averages: 30 days
-  - alert events (fired / escalated / resolved / boot): 90 days
+  - alert events (fired / escalated / resolved / cleared / boot): 90 days. `cleared` is an alert that stopped applying, e.g. a low battery when the charger is plugged in
 - Why persist: restarts and reboots are exactly when you want to look back (overheating overnight, an OOM before a freeze). Size stays in the low MBs.
 
 ## API (unix socket, HTTP/JSON)
@@ -377,8 +378,10 @@ Active alerts on top, past alert events from SQLite below. Answers "what happene
 - `health`: open the TUI
 - `health status`: one-shot status table (scripts, quick checks)
 - `health check [--wait 10m]`: is there room for heavy work? Exits 0 if yes, 3 if busy. Reads `/proc` directly (no daemon needed) and uses current CPU use, since the load average reacts too late
-- `health top [-n 10]`: what is using the machine, by git checkout and agent session or container. Program names only, never arguments (they can hold secrets)
+- `health top [-n 10]`: what is using the machine, by git checkout and agent session (T3 Code only) or container. Program names only, never arguments (they can hold secrets)
+- `health events [id]`: recent alert events
 - `health snooze <id> <30m|1h|until-resolved>` / `health unsnooze <id>`
+- `health reload`: reload the config and re-detect hardware
 
 ## Installation
 

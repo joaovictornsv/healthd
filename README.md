@@ -5,7 +5,7 @@ A small health monitor for Linux machines. A background service watches a few ke
 ## Parts
 
 - `healthd`: the background service. Detects hardware, samples indicators every 10s, runs alerts, sends notifications, keeps history, serves an API on a unix socket.
-- `health`: the client. An interactive dashboard, plus one-shot commands for status, alert history and snoozes.
+- `health`: the client. An interactive dashboard, plus one-shot commands for status, alert history, snoozes, and checking what is using the machine.
 
 ## Install
 
@@ -56,7 +56,7 @@ cpu_temp = 90  # °C
 
 It is a check, not a lock: two sessions that check at the same moment can both get `OK`.
 
-`health top` groups processes by git checkout, and by agent session or container when there is one. It only shows program names, never arguments, since those can hold passwords and keys.
+`health top` groups processes by git checkout, and by agent session or container when there is one. Only agent sessions started by T3 Code are recognised; others are grouped by checkout alone. It only shows program names, never arguments, since those can hold passwords and keys.
 
 Both read `/proc` directly and don't need `healthd` to be running.
 
@@ -68,14 +68,14 @@ It needs a panel that supports StatusNotifierItem: Cinnamon, KDE and most others
 
 ```toml
 [tray]
-show = "alerts"            # only while an alert is active; default "always"
+show = "alerts"            # only while an alert is active (not the unplug reminder); default "always"
 terminal = ["kitty", "-e"] # for "Open dashboard"; default: the desktop's terminal
 # enabled = false          # no icon
 ```
 
 ## Unplug reminder
 
-Keeping a laptop battery at 100% all the time wears it out faster. Set `unplug_at` under `[battery]` to get one notification per charge when the battery reaches that level while plugged in. It is off by default, and can be snoozed on its own with `health snooze battery_charge 4h`.
+Keeping a laptop battery at 100% all the time wears it out faster. Set `unplug_at` under `[battery]` to get one notification per charge when the battery reaches that level while plugged in. It is off by default, and can be snoozed on its own with `health snooze battery_charge 4h`. Setting `enabled = false` under `[battery]` turns it off too.
 
 ```toml
 [battery]
