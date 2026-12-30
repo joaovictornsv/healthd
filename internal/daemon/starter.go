@@ -48,6 +48,11 @@ repeat_interval = "%s"
 # firing_sound = "sounds/firing.mp3"
 # critical_sound = "sounds/critical.mp3"
 # resolved_sound = "sounds/resolved.mp3"
+
+[tray]  # panel icon with active alerts and snooze
+# enabled = true
+# show = "always"          # or "alerts": only while an alert is active
+# terminal = ["kitty", "-e"] # for "Open dashboard"; unset = default terminal
 `, short(defaults.SampleInterval.Duration), short(defaults.RepeatInterval.Duration))
 
 	sections := []struct{ kind, header, extra string }{

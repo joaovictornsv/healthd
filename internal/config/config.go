@@ -139,10 +139,28 @@ type Notify struct {
 	ResolvedSound string `toml:"resolved_sound"`
 }
 
+// Tray is the panel icon.
+type Tray struct {
+	Enabled *bool `toml:"enabled"`
+	// Show is "always", or "alerts" to show the icon only during an alert.
+	Show string `toml:"show"`
+	// Terminal is the command that "Open dashboard" puts before the health
+	// binary, e.g. ["kitty", "-e"]. Unset = the desktop's default terminal.
+	Terminal []string `toml:"terminal"`
+}
+
+const (
+	TrayAlways = "always"
+	TrayAlerts = "alerts"
+)
+
+func (t Tray) IsEnabled() bool { return t.Enabled == nil || *t.Enabled }
+
 type Config struct {
 	SampleInterval Duration `toml:"sample_interval"`
 	RepeatInterval Duration `toml:"repeat_interval"`
 	Notify         Notify   `toml:"notify"`
+	Tray           Tray     `toml:"tray"`
 
 	Battery   Battery   `toml:"battery"`
 	CPUTemp   CPUTemp   `toml:"cpu_temp"`
@@ -159,6 +177,7 @@ func Default() *Config {
 	return &Config{
 		SampleInterval: Duration{10 * time.Second},
 		RepeatInterval: Duration{10 * time.Minute},
+		Tray:           Tray{Show: TrayAlways},
 	}
 }
 
@@ -182,6 +201,9 @@ func Load(path string) (cfg *Config, exists bool, warnings []string, err error) 
 	}
 	if cfg.SampleInterval.Duration < time.Second {
 		return nil, true, nil, fmt.Errorf("sample_interval must be at least 1s")
+	}
+	if s := cfg.Tray.Show; s != TrayAlways && s != TrayAlerts {
+		return nil, true, nil, fmt.Errorf("tray.show must be %q or %q", TrayAlways, TrayAlerts)
 	}
 	if v := cfg.Battery.UnplugAt; v != nil && (*v <= 0 || *v > 100) {
 		return nil, true, nil, fmt.Errorf("battery.unplug_at must be above 0 and at most 100")

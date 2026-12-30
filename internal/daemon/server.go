@@ -142,24 +142,17 @@ func (d *Daemon) handleSnooze(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, err.Error(), code)
 		return
 	}
+	d.updateTray()
 	w.WriteHeader(http.StatusNoContent)
 }
 
 func (d *Daemon) handleUnsnooze(w http.ResponseWriter, r *http.Request) {
 	id := r.URL.Query().Get("id")
-	d.mu.Lock()
-	found := false
-	for _, ind := range d.inds {
-		if ind.id == id {
-			ind.snoozedUntil, ind.snoozeUntilResolved = time.Time{}, false
-			found = true
-		}
-	}
-	d.mu.Unlock()
-	if !found {
-		http.Error(w, errUnknownIndicator(id).Error(), http.StatusNotFound)
+	if err := d.unsnooze(id); err != nil {
+		http.Error(w, err.Error(), http.StatusNotFound)
 		return
 	}
+	d.updateTray()
 	w.WriteHeader(http.StatusNoContent)
 }
 
@@ -168,6 +161,7 @@ func (d *Daemon) handleReload(w http.ResponseWriter, _ *http.Request) {
 		http.Error(w, err.Error(), http.StatusUnprocessableEntity)
 		return
 	}
+	d.updateTray()
 	w.WriteHeader(http.StatusNoContent)
 }
 
