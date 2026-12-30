@@ -36,14 +36,21 @@ func Thousands(n int) string {
 // errors", "1 kernel error".
 func KernelErrors(group string, n int) string {
 	noun := "kernel error"
-	if group == "pcie" {
+	switch group {
+	case "pcie":
 		noun = "PCIe link error"
+	case "memlimit":
+		noun = "memory limit kill"
 	}
 	if n != 1 {
 		noun += "s"
 	}
 	return Thousands(n) + " " + noun
 }
+
+// KernelGroupCritical reports whether matches of a kernel pattern group are
+// critical, rather than a warning.
+func KernelGroupCritical(group string) bool { return group != "memlimit" }
 
 // DisplayName is the indicator name plus its device, e.g. "Disk temp nvme0".
 func (i Indicator) DisplayName() string {

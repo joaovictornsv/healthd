@@ -203,7 +203,7 @@ func contextPanel(ind api.Indicator, w int) []string {
 	}
 	lines := []string{" " + bold.Render("Thresholds") + muted.Render(" ("+t.Source+")")}
 	if ind.Kind == "kernel" {
-		lines = append(lines, "   any matching kernel error · critical")
+		lines = append(lines, "   any matching kernel error · critical", "   process killed at a memory limit · warning")
 	} else {
 		forText := ""
 		if t.For != "0s" {

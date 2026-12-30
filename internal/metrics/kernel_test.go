@@ -43,6 +43,9 @@ func testPatterns() []KernelPattern {
 	for _, e := range PCIePatterns {
 		out = append(out, KernelPattern{Expr: e, Priority: PrioInfo, Group: GroupPCIe})
 	}
+	for _, e := range MemLimitPatterns {
+		out = append(out, KernelPattern{Expr: e, Priority: PrioInfo, Group: GroupMemLimit})
+	}
 	for _, e := range DefaultKernelPatterns {
 		out = append(out, KernelPattern{Expr: e, Priority: PrioErr, Group: GroupKernel})
 	}
@@ -76,10 +79,10 @@ func TestKernelWatcherMatchesPatterns(t *testing.T) {
 		k.handle(now, PrioErr, msg)
 	}
 
-	if got := k.Count(5 * time.Minute); got != 3 {
+	if got, _ := k.Count(5 * time.Minute); got != 3 {
 		t.Fatalf("Count(5m) = %d, want 3", got)
 	}
-	if got := k.Count(time.Hour); got != 4 {
+	if got, _ := k.Count(time.Hour); got != 4 {
 		t.Fatalf("Count(1h) = %d, want 4", got)
 	}
 	if recent := k.Recent(time.Hour, 2); len(recent) != 2 || recent[0].Message != "BTRFS error (device sda1): bdev /dev/sda1 errs: wr 0, rd 1" {
@@ -207,7 +210,7 @@ func TestBurstGrouping(t *testing.T) {
 		t.Errorf("bursts = %+v", recent)
 	}
 	// The count isn't capped by maxKernelEvents: that limits bursts.
-	if got := k.Count(time.Hour); got != 1502 {
+	if got, _ := k.Count(time.Hour); got != 1502 {
 		t.Errorf("Count = %d, want 1502", got)
 	}
 	if b := k.Backlog(); b.Current.Count != 1502 || b.Current.Groups[GroupPCIe].Count != 1501 {
@@ -382,7 +385,7 @@ func TestBacklogScan(t *testing.T) {
 		t.Errorf("current boot = %+v", b.Current)
 	}
 	// Backlog matches don't feed the live window.
-	if n := k.Count(24 * 365 * time.Hour); n != 0 {
+	if n, _ := k.Count(24 * 365 * time.Hour); n != 0 {
 		t.Errorf("live count = %d, want 0", n)
 	}
 	// Scans ask journalctl for info and worse, since the PCIe patterns need it.
@@ -407,10 +410,12 @@ func TestBacklogScan(t *testing.T) {
 	}
 	fmt.Fprintln(follow, entry(time.Now(), PrioWarning, "nvme 0000:03:00.0: PCIe Bus Error: severity=Correctable"))
 	deadline := time.Now().Add(2 * time.Second)
-	for k.Count(time.Minute) != 1 && time.Now().Before(deadline) {
+	n, _ := k.Count(time.Minute)
+	for n != 1 && time.Now().Before(deadline) {
 		time.Sleep(10 * time.Millisecond)
+		n, _ = k.Count(time.Minute)
 	}
-	if n := k.Count(time.Minute); n != 1 {
+	if n != 1 {
 		t.Errorf("live count = %d, want 1", n)
 	}
 	if b := k.Backlog(); b.Current.Count != 2 {
@@ -444,5 +449,59 @@ func TestBacklogPreviousBootOverride(t *testing.T) {
 	k.runJournal(ctx)
 	if b := k.Backlog(); b.Previous == nil || b.Previous.BootID != "crashed" || b.Previous.Offset != -2 || b.Previous.Count != 1536 {
 		t.Errorf("previous = %+v", b.Previous)
+	}
+}
+
+const dockerScope = "docker-3dcf936fe02ac81ddc38d14c18b8cd9dfb3ef008570f40f8c5d445fc925b30ad.scope"
+
+func memLimitLine(cgroup, task string) string {
+	return "oom-kill:constraint=CONSTRAINT_MEMCG,nodemask=(null),cpuset=x,mems_allowed=0,oom_memcg=" + cgroup +
+		",task_memcg=" + cgroup + ",task=" + task + ",pid=484816,uid=0"
+}
+
+func TestMemLimitKill(t *testing.T) {
+	k := newTestWatcher(t, nil)
+	now := time.Now()
+	// Both lines the kernel logs for one kill.
+	k.handle(now, PrioInfo, memLimitLine("/system.slice/"+dockerScope, "aws"))
+	k.handle(now, PrioErr, "Memory cgroup out of memory: Killed process 484816 (aws) total-vm:926332kB, anon-rss:496028kB")
+	if total, critical := k.Count(time.Minute); total != 1 || critical != 0 {
+		t.Fatalf("Count = %d, %d critical; want 1, 0", total, critical)
+	}
+	want := "aws (pid 484816) killed at the memory limit of container 3dcf936fe02a"
+	if e := k.Recent(time.Minute, 1)[0]; e.Group != GroupMemLimit || e.Message != want {
+		t.Errorf("event = %+v", e)
+	}
+	b := k.Backlog().Current
+	if b.Groups[GroupMemLimit].Sample != want || b.Critical() {
+		t.Errorf("backlog = %+v", b)
+	}
+
+	// The machine running out of memory is still critical, and listed first
+	// even with fewer matches.
+	k.handle(now, PrioInfo, memLimitLine("/system.slice/"+dockerScope, "aws"))
+	k.handle(now, PrioInfo, "oom-kill:constraint=CONSTRAINT_NONE,nodemask=(null),cpuset=/,mems_allowed=0,global_oom,task_memcg=/,task=node,pid=1,uid=0")
+	k.handle(now, PrioErr, "Out of memory: Killed process 1 (node)")
+	if total, critical := k.Count(time.Minute); total != 3 || critical != 1 {
+		t.Errorf("Count = %d, %d critical; want 3, 1", total, critical)
+	}
+	if b := k.Backlog().Current; !b.Critical() || b.Sorted()[0] != GroupKernel {
+		t.Errorf("critical = %v, sorted = %v", b.Critical(), b.Sorted())
+	}
+}
+
+func TestMemLimitOwner(t *testing.T) {
+	id := strings.TrimSuffix(strings.TrimPrefix(dockerScope, "docker-"), ".scope")
+	for cgroup, want := range map[string]string{
+		"/system.slice/" + dockerScope:            "container 3dcf936fe02a",
+		"/docker/" + id:                           "container 3dcf936fe02a",
+		"/machine.slice/libpod-" + id + ".scope":  "container 3dcf936fe02a",
+		"/system.slice/nginx.service":             "nginx.service",
+		"/user.slice/user-1000.slice/app-x.scope": "app-x.scope",
+	} {
+		got := displayMessage(GroupMemLimit, memLimitLine(cgroup, "my,task"))
+		if got != "my,task (pid 484816) killed at the memory limit of "+want {
+			t.Errorf("%s: %q", cgroup, got)
+		}
 	}
 }

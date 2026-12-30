@@ -78,3 +78,18 @@ func TestKernelBootCheck(t *testing.T) {
 		}
 	}
 }
+
+func TestBootFindingLinePrefersCritical(t *testing.T) {
+	groups := func(name string, n int) map[string]any {
+		return map[string]any{"count": n, "groups": map[string]any{name: map[string]any{"count": n}}}
+	}
+	ind := api.Indicator{Detail: map[string]any{"backlog": map[string]any{
+		"done": true, "previous": groups(metrics.GroupMemLimit, 3), "current": map[string]any{}}}}
+	if line, critical := BootFindingLine(ind); line != "prev boot: 3 memory limit kills" || critical {
+		t.Errorf("got %q, critical %v", line, critical)
+	}
+	ind.Detail["backlog"].(map[string]any)["current"] = groups(metrics.GroupKernel, 1)
+	if line, critical := BootFindingLine(ind); line != "this boot: 1 kernel error" || !critical {
+		t.Errorf("got %q, critical %v", line, critical)
+	}
+}

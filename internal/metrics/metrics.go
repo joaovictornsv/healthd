@@ -19,6 +19,9 @@ type Reading struct {
 	// Active is false when the alert doesn't apply right now, e.g. battery
 	// while charging. Inactive readings clear the alert silently.
 	Active bool
+	// WarnOnly keeps the alert from being critical whatever the value is,
+	// e.g. when the only kernel messages are memory limit kills.
+	WarnOnly bool
 	// Status is a short human-readable note shown next to the value.
 	Status string
 	Detail map[string]any

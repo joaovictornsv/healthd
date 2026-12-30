@@ -46,13 +46,19 @@ func kernelBacklog(ind api.Indicator) (backlog, bool) {
 	return b, true
 }
 
-// sorted returns the group names, most matches first.
+// sorted returns the group names: critical groups before warnings, then
+// most matches first.
 func (b boot) sorted() []string {
 	names := make([]string, 0, len(b.Groups))
 	for name := range b.Groups {
 		names = append(names, name)
 	}
-	sort.Slice(names, func(i, j int) bool { return b.Groups[names[i]].Count > b.Groups[names[j]].Count })
+	sort.Slice(names, func(i, j int) bool {
+		if a, b := api.KernelGroupCritical(names[i]), api.KernelGroupCritical(names[j]); a != b {
+			return a
+		}
+		return b.Groups[names[i]].Count > b.Groups[names[j]].Count
+	})
 	return names
 }
 
@@ -111,7 +117,11 @@ func bootCheckLines(ind api.Indicator, w int) []string {
 		}
 		for _, name := range f.sorted() {
 			g := f.Groups[name]
-			row(label, lipgloss.NewStyle().Foreground(colorCritical).Render(api.KernelErrors(name, g.Count)))
+			color := colorCritical
+			if !api.KernelGroupCritical(name) {
+				color = colorPending
+			}
+			row(label, lipgloss.NewStyle().Foreground(color).Render(api.KernelErrors(name, g.Count)))
 			lines = append(lines, muted.Render(truncate("     "+g.span()+"  "+g.Sample, w)))
 			label = ""
 		}
@@ -132,21 +142,28 @@ func parseTime(v any) time.Time {
 }
 
 // BootFindingLine is a short note on errors found from before healthd
-// started, for the kernel card and "health status", or "".
-func BootFindingLine(ind api.Indicator) string {
+// started, for the kernel card and "health status", or "". Critical findings
+// of either boot come before warnings.
+func BootFindingLine(ind api.Indicator) (line string, critical bool) {
 	b, ok := kernelBacklog(ind)
 	if !ok {
-		return ""
+		return "", false
 	}
-	if p := b.Previous; p != nil && p.Count > 0 && p.Unavailable == "" {
-		name := p.sorted()[0]
-		return "prev boot: " + api.KernelErrors(name, p.Groups[name].Count)
+	consider := func(label string, f boot) {
+		names := f.sorted()
+		if len(names) == 0 || critical {
+			return
+		}
+		name := names[0]
+		if c := api.KernelGroupCritical(name); c || line == "" {
+			line, critical = label+": "+api.KernelErrors(name, f.Groups[name].Count), c
+		}
 	}
-	if b.Current.Count > 0 {
-		name := b.Current.sorted()[0]
-		return "this boot: " + api.KernelErrors(name, b.Current.Groups[name].Count)
+	if p := b.Previous; p != nil && p.Unavailable == "" {
+		consider("prev boot", *p)
 	}
-	return ""
+	consider("this boot", b.Current)
+	return line, critical
 }
 
 // kernelEventLine is one live burst: "×1,536 nvme 0000:03:00.0: …".

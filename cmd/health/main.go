@@ -124,8 +124,12 @@ func status(c *api.Client, asJSON bool) error {
 		if ind.Error != "" {
 			details = paint("31", "error: "+ind.Error)
 		}
-		if note := tui.BootFindingLine(ind); note != "" {
-			details += " · " + paint("31", note)
+		if note, critical := tui.BootFindingLine(ind); note != "" {
+			code := "33"
+			if critical {
+				code = "31"
+			}
+			details += " · " + paint(code, note)
 		}
 		if ind.SnoozedUntil != nil {
 			details += fmt.Sprintf(" · zz until %s", ind.SnoozedUntil.Format("15:04"))

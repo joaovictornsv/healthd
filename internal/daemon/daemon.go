@@ -263,7 +263,11 @@ func (d *Daemon) tick(now time.Time) {
 		ind.push(now, r.Value)
 		samples = append(samples, store.Sample{Indicator: ind.id, Value: r.Value})
 
-		ev := ind.alert.Update(ind.rule, r.Value, r.Active, now)
+		rule := ind.rule
+		if r.WarnOnly {
+			rule.CriticalAt = nil
+		}
+		ev := ind.alert.Update(rule, r.Value, r.Active, now)
 		if ev == alert.None {
 			continue
 		}

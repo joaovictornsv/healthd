@@ -203,7 +203,7 @@ func context(ind api.Indicator) string {
 				return "last: " + kernelEventLine(e)
 			}
 		}
-		if line := BootFindingLine(ind); line != "" {
+		if line, _ := BootFindingLine(ind); line != "" {
 			return line
 		}
 		source, _ := ind.Detail["source"].(string)

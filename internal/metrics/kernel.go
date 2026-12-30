@@ -9,6 +9,7 @@ import (
 	"log/slog"
 	"os"
 	"os/exec"
+	"path"
 	"regexp"
 	"sort"
 	"strconv"
@@ -55,6 +56,10 @@ func PriorityName(p int) string {
 const (
 	GroupKernel = "kernel"
 	GroupPCIe   = "pcie"
+	// GroupMemLimit is a process killed because its container or service hit
+	// its own memory limit. The machine itself is fine, so unlike the other
+	// groups it is a warning, not critical.
+	GroupMemLimit = "memlimit"
 )
 
 // DefaultKernelPatterns are matched against error-level messages (err or
@@ -86,11 +91,45 @@ var PCIePatterns = []string{
 	`\[\s*\d+\]\s+(RxErr|BadTLP|BadDLLP|Rollover|Timeout|NonFatalErr|CorrIntErr|HeaderOF|DLP|SDES|TLP|FCP|CmpltTO|CmpltAbrt|UnxCmplt|RxOF|MalfTLP|ECRC|UnsupReq|ACSViol)\b`,
 }
 
-// DefaultKernelIgnore are known-harmless messages that a pattern would
-// otherwise match. Intel laptops log this one on every boot, and it matches
-// "thermal".
+// MemLimitPatterns match a kill at a cgroup's memory limit. The kernel logs
+// two lines per kill: this one at info, which names the cgroup, and an error
+// "Memory cgroup out of memory: Killed process ...", which doesn't and is in
+// DefaultKernelIgnore so the kill counts once. Kernels before 5.0 lack this
+// line, so there these kills aren't reported.
+var MemLimitPatterns = []string{
+	`^oom-kill:constraint=CONSTRAINT_MEMCG,`,
+}
+
+// DefaultKernelIgnore are messages that a pattern would otherwise match:
+// a known-harmless one that Intel laptops log on every boot, which matches
+// "thermal", and the second line of a memory limit kill (MemLimitPatterns).
 var DefaultKernelIgnore = []string{
 	`proc_thermal_add, will continue`,
+	`^Memory cgroup out of memory`,
+}
+
+var (
+	memLimitKill = regexp.MustCompile(`oom_memcg=(.*?),task_memcg=.*,task=(.*),pid=(\d+),uid=\d+`)
+	containerID  = regexp.MustCompile(`^(?:(?:docker|libpod|cri-containerd|crio)-)?([0-9a-f]{12})[0-9a-f]{52}(?:\.scope)?$`)
+)
+
+// displayMessage is the text to keep for a matched message. The memory limit
+// line is long and has its useful fields at the end, so it is rewritten as
+// "aws (pid 484816) killed at the memory limit of container 3dcf936fe02a".
+// The kernel only knows a container's ID, not its name.
+func displayMessage(group, msg string) string {
+	if group != GroupMemLimit {
+		return msg
+	}
+	m := memLimitKill.FindStringSubmatch(msg)
+	if m == nil {
+		return msg
+	}
+	owner := path.Base(m[1])
+	if id := containerID.FindStringSubmatch(owner); id != nil {
+		owner = "container " + id[1]
+	}
+	return fmt.Sprintf("%s (pid %s) killed at the memory limit of %s", m[2], m[3], owner)
 }
 
 // KernelPattern is a regular expression matched case-insensitively against
@@ -147,7 +186,7 @@ func (f *BootFindings) add(t time.Time, group, msg string) {
 	}
 	g, ok := f.Groups[group]
 	if !ok {
-		g.First, g.Sample = t, msg
+		g.First, g.Sample = t, displayMessage(group, msg)
 	}
 	g.Count++
 	g.Last = t
@@ -155,13 +194,23 @@ func (f *BootFindings) add(t time.Time, group, msg string) {
 	f.Count++
 }
 
-// Sorted returns the groups with matches, most matches first.
+// Critical reports whether the boot has any match that is more than a
+// warning.
+func (f BootFindings) Critical() bool {
+	return f.Count > f.Groups[GroupMemLimit].Count
+}
+
+// Sorted returns the groups with matches: critical groups before warnings,
+// then most matches first.
 func (f BootFindings) Sorted() []string {
 	names := make([]string, 0, len(f.Groups))
 	for name := range f.Groups {
 		names = append(names, name)
 	}
 	sort.Slice(names, func(i, j int) bool {
+		if a, b := names[i] == GroupMemLimit, names[j] == GroupMemLimit; a != b {
+			return b
+		}
 		a, b := f.Groups[names[i]], f.Groups[names[j]]
 		if a.Count != b.Count {
 			return a.Count > b.Count
@@ -314,19 +363,22 @@ func (k *KernelWatcher) Source() (source, problem string) {
 	return k.source, k.err
 }
 
-// Count returns how many matching messages arrived within the window.
-// Bursts count whole if they ended within it.
-func (k *KernelWatcher) Count(window time.Duration) int {
+// Count returns how many matching messages arrived within the window, and
+// how many of those are critical rather than warnings. Bursts count whole if
+// they ended within it.
+func (k *KernelWatcher) Count(window time.Duration) (total, critical int) {
 	k.mu.Lock()
 	defer k.mu.Unlock()
 	cutoff := time.Now().Add(-window)
-	n := 0
 	for _, e := range k.events {
 		if e.Last.After(cutoff) {
-			n += e.Count
+			total += e.Count
+			if e.Group != GroupMemLimit {
+				critical += e.Count
+			}
 		}
 	}
-	return n
+	return total, critical
 }
 
 // Recent returns up to n bursts that ended within the window, newest first.
@@ -394,7 +446,7 @@ func addToBurst(events []KernelEvent, t time.Time, group, msg string) []KernelEv
 			break
 		}
 	}
-	return append(events, KernelEvent{Time: t, Last: t, Count: 1, Group: group, Message: msg})
+	return append(events, KernelEvent{Time: t, Last: t, Count: 1, Group: group, Message: displayMessage(group, msg)})
 }
 
 // journalProblem returns why the kernel journal can't be used, or "".

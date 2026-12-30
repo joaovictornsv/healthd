@@ -68,9 +68,11 @@ type BootSummary struct {
 	BootID string    `json:"boot_id"`
 	Time   time.Time `json:"time"`
 	Found  bool      `json:"found"`
-	Title  string    `json:"title"`
-	Body   string    `json:"body"`
-	Sent   bool      `json:"sent"`
+	// Critical is false when all that was found is memory limit kills.
+	Critical bool   `json:"critical"`
+	Title    string `json:"title"`
+	Body     string `json:"body"`
+	Sent     bool   `json:"sent"`
 	// Note says why the summary wasn't sent.
 	Note string `json:"note,omitempty"`
 }
@@ -123,7 +125,7 @@ func (b *bootCheck) check(now time.Time, opts bootOptions, backlog metrics.Backl
 				return
 			}
 		}
-		b.record(api.Event{Time: now, Indicator: "kernel", Kind: "boot", Critical: true,
+		b.record(api.Event{Time: now, Indicator: "kernel", Kind: "boot", Critical: prev.Critical(),
 			Value: float64(prev.Count), Message: "Previous boot: " + describe(*prev, now)}, addEvent)
 		b.markPrevReported(prev.BootID)
 		return
@@ -157,7 +159,7 @@ func (b *bootCheck) check(now time.Time, opts bootOptions, backlog metrics.Backl
 	}
 	slog.Info("boot check", "found", s.Found, "sent", s.Sent, "note", s.Note, "summary", strings.ReplaceAll(s.Body, "\n", " | "))
 	if s.Found {
-		b.record(api.Event{Time: now, Indicator: "kernel", Kind: "boot", Critical: true,
+		b.record(api.Event{Time: now, Indicator: "kernel", Kind: "boot", Critical: s.Critical,
 			Value: float64(totalCount(backlog)), Message: s.eventMessage()}, addEvent)
 	}
 	b.summary = &s
@@ -207,21 +209,27 @@ func summarize(bl metrics.Backlog, now time.Time) BootSummary {
 	if p := bl.Previous; p != nil {
 		lines = append(lines, "Previous boot: "+describe(*p, now))
 		if p.Count > 0 && p.Unavailable == "" {
-			s.Found, hint = true, journalHint(*p)
+			s.Found, s.Critical, hint = true, p.Critical(), journalHint(*p)
 		}
 	}
 	lines = append(lines, "This boot: "+describe(bl.Current, now))
 	if bl.Current.Count > 0 {
 		s.Found = true
+		s.Critical = s.Critical || bl.Current.Critical()
 		if hint == "" {
 			hint = "journalctl -k -b 0"
 		}
 	}
-	if s.Found {
+	switch {
+	case s.Critical:
 		s.Title = "🚨 Boot check: kernel errors found"
-		lines = append(lines, fmt.Sprintf("Details: the kernel view in health, or %s", hint))
-	} else {
+	case s.Found:
+		s.Title = "⚠️ Boot check: processes killed at their memory limit"
+	default:
 		s.Title = "✅ Boot check: all good"
+	}
+	if s.Found {
+		lines = append(lines, fmt.Sprintf("Details: the kernel view in health, or %s", hint))
 	}
 	s.Body = strings.Join(lines, "\n")
 	return s
@@ -231,6 +239,14 @@ func (s BootSummary) message() notify.Message {
 	m := notify.Message{Key: "boot_check", Title: s.Title, Body: s.Body,
 		Urgency: notify.Low, Icon: "dialog-information"}
 	if s.Found {
+		m = asProblem(m, s.Critical)
+	}
+	return m
+}
+
+func asProblem(m notify.Message, critical bool) notify.Message {
+	m.Urgency, m.Icon, m.Sound = notify.Normal, "dialog-warning", notify.SoundFiring
+	if critical {
 		m.Urgency, m.Icon, m.Sound = notify.Critical, "dialog-error", notify.SoundCritical
 	}
 	return m
@@ -247,10 +263,16 @@ func (s BootSummary) eventMessage() string {
 
 func previousBootMessage(f metrics.BootFindings, now time.Time) notify.Message {
 	sample := f.Groups[f.Sorted()[0]].Sample
-	body := []string{"Previous boot: " + describe(f, now), truncate(sample, 160),
-		fmt.Sprintf("Details: the kernel view in health, or %s", journalHint(f))}
-	return notify.Message{Key: "boot_check", Title: "🚨 Kernel errors in the previous boot",
-		Body: strings.Join(body, "\n"), Urgency: notify.Critical, Icon: "dialog-error", Sound: notify.SoundCritical}
+	body := []string{"Previous boot: " + describe(f, now)}
+	if f.Critical() { // describe already has the sample of a memory limit kill
+		body = append(body, truncate(sample, 160))
+	}
+	body = append(body, fmt.Sprintf("Details: the kernel view in health, or %s", journalHint(f)))
+	title := "⚠️ Processes killed at their memory limit in the previous boot"
+	if f.Critical() {
+		title = "🚨 Kernel errors in the previous boot"
+	}
+	return asProblem(notify.Message{Key: "boot_check", Title: title, Body: strings.Join(body, "\n")}, f.Critical())
 }
 
 // describe is one boot's result: "1,536 PCIe link errors (first at
@@ -265,7 +287,11 @@ func describe(f metrics.BootFindings, now time.Time) string {
 	var parts []string
 	for _, name := range f.Sorted() {
 		g := f.Groups[name]
-		parts = append(parts, fmt.Sprintf("%s (first at %s)", api.KernelErrors(name, g.Count), clock(g.First, now)))
+		first := "first at " + clock(g.First, now)
+		if name == metrics.GroupMemLimit {
+			first += ": " + truncate(g.Sample, 160)
+		}
+		parts = append(parts, fmt.Sprintf("%s (%s)", api.KernelErrors(name, g.Count), first))
 	}
 	return strings.Join(parts, ", ")
 }
