@@ -51,7 +51,7 @@ repeat_interval = "%s"
 `, short(defaults.SampleInterval.Duration), short(defaults.RepeatInterval.Duration))
 
 	sections := []struct{ kind, header, extra string }{
-		{"battery", "[battery]  # alerts while discharging; values are % left", ""},
+		{"battery", "[battery]  # alerts while discharging; values are % left", "# unplug_at = 80           # remind once per charge to unplug; unset = off\n"},
 		{"cpu_temp", "[cpu_temp]", "# sensor = \"coretemp\"     # hwmon name; unset = auto-detect\n# label = \"Package id 0\"\n"},
 		{"disk_temp", "[disk_temp]  # applies to every drive", ""},
 		{"cpu_load", "[cpu_load]  # 5-minute load average as % of CPUs", ""},

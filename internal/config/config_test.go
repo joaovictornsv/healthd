@@ -100,3 +100,20 @@ notify_when_clean = false
 		t.Errorf("defaults = %+v", d)
 	}
 }
+
+func TestUnplugAt(t *testing.T) {
+	for value, ok := range map[string]bool{"80": true, "100": true, "0": false, "101": false} {
+		path := filepath.Join(t.TempDir(), "config.toml")
+		if err := os.WriteFile(path, []byte("[battery]\nfire_at = 40\nunplug_at = "+value+"\n"), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		cfg, _, warnings, err := Load(path)
+		if (err == nil) != ok {
+			t.Errorf("unplug_at = %s: err = %v", value, err)
+			continue
+		}
+		if ok && (len(warnings) != 0 || cfg.Battery.UnplugAt == nil || *cfg.Battery.FireAt != 40) {
+			t.Errorf("unplug_at = %s: battery = %+v, warnings %q", value, cfg.Battery, warnings)
+		}
+	}
+}

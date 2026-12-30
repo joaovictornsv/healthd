@@ -34,6 +34,15 @@ health unsnooze cpu_load
 health reload                   # re-read config and re-detect hardware
 ```
 
+## Unplug reminder
+
+Keeping a laptop battery at 100% all the time wears it out faster. Set `unplug_at` under `[battery]` to get one notification per charge when the battery reaches that level while plugged in. It is off by default, and can be snoozed on its own with `health snooze battery_charge 4h`.
+
+```toml
+[battery]
+unplug_at = 80
+```
+
 ## Kernel errors and the boot check
 
 The kernel indicator watches the kernel log for errors: out of memory, I/O and filesystem errors, thermal problems, and PCIe link errors (e.g. a failing NVMe link logging `RxErr`). These are critical; a process killed because its container or service hit its own memory limit is only a warning. Since `healthd` starts at login, it also scans what was logged before: this boot so far and the previous boot, which catches a boot that froze. About 3 minutes after it starts it sends one summary notification per boot: what it found, or "all good".

@@ -184,6 +184,22 @@ func Battery(batteries []hw.Battery) (Reading, error) {
 	return Reading{Value: level, Active: status == "discharging", Status: note, Detail: detail}, nil
 }
 
+// BatteryCharge is the same reading as Battery for the unplug reminder: active
+// while the charger is connected instead of while discharging.
+func BatteryCharge(batteries []hw.Battery) (Reading, error) {
+	r, err := Battery(batteries)
+	if err != nil {
+		return r, err
+	}
+	switch r.Detail["status"] {
+	case "charging", "not charging", "full":
+		r.Active = true
+	default:
+		r.Active = false
+	}
+	return r, nil
+}
+
 func combinedStatus(statuses []string) string {
 	has := func(s string) bool {
 		for _, v := range statuses {

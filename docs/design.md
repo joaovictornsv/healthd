@@ -53,6 +53,7 @@ health (client)
 | Indicator | ID | Source | Shown when |
 |---|---|---|---|
 | Battery | `battery` | `/sys/class/power_supply` (type `Battery`, not peripheral) | a system battery exists |
+| Unplug reminder | `battery_charge` | same as battery | a system battery exists and `battery.unplug_at` is set |
 | CPU temperature | `cpu_temp` | hwmon / thermal zones (see detection) | a CPU sensor is found |
 | Disk temperature | `disk_temp:<drive>` | hwmon `nvme`, `drivetemp` | per drive that reports temperature |
 | CPU load | `cpu_load` | `/proc/loadavg` (5-min average as % of CPUs) | always |
@@ -88,7 +89,7 @@ Same engine for every indicator:
 - **Repeat** a reminder every `repeat_interval` while firing
 - **RESOLVED** notification when the value goes back past `resolve_at` (hysteresis avoids flapping)
 
-Direction depends on the indicator: most fire when the value goes **above** the threshold; battery fires when it goes **below**. Battery alerts only apply while discharging; plugging in clears them silently.
+Direction depends on the indicator: most fire when the value goes **above** the threshold; battery fires when it goes **below**. Battery alerts only apply while discharging; plugging in clears them silently. The optional unplug reminder (`battery.unplug_at`, indicator `battery_charge`) is the opposite: it only applies while the charger is connected, fires once per charge without repeating, and unplugging clears it silently.
 
 Kernel errors logged before healthd started (earlier in this boot, or in the previous boot) don't go through this engine; see [Boot check](#boot-check).
 
@@ -99,6 +100,7 @@ Temperature defaults come from the hardware's own limits when available (hwmon `
 | Indicator | Fire at | For | Resolve at | Critical at |
 |---|---|---|---|---|
 | Battery (discharging) | ≤ 20% | — | > 25% | ≤ 10% |
+| Unplug reminder (charger connected) | off; `unplug_at` | — | when unplugged | — |
 | CPU temperature | crit − 20 (fallback 80°C) | 5 min | fire − 10 | crit − 8 (fallback 92°C) |
 | Disk temperature | max − 20 (fallback 60°C) | 3 min | fire − 7 | max − 5 (fallback 75°C) |
 | CPU load | 80% | 5 min | 60% | — |
@@ -200,6 +202,7 @@ for = "5m"
 [battery]
 fire_at = 30
 critical_at = 15
+# unplug_at = 80          # remind to unplug the charger; default: off
 
 [disk_usage]
 # mounts = ["/", "/data"] # default: all detected

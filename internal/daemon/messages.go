@@ -40,6 +40,9 @@ func summary(ind *indicator, ev alert.Event) string {
 		if ind.kind == "kernel" {
 			return "Memory limit: " + strings.Join(kernelLines(ind, 1), "")
 		}
+		if ind.kind == "battery_charge" {
+			return fmt.Sprintf("Battery charged to %s: unplug the charger (alert at %s)", ind.value(), ind.threshold(ind.rule.FireAt))
+		}
 		return fmt.Sprintf("%s %s: %s (alert at %s)", name, ind.badWord(), ind.value(), ind.threshold(ind.rule.FireAt))
 	case alert.Escalated:
 		return fmt.Sprintf("%s critical: %s (critical at %s)", name, ind.value(), ind.threshold(*ind.rule.CriticalAt))
@@ -75,6 +78,10 @@ func message(ind *indicator, ev alert.Event, top []metrics.Proc) notify.Message 
 		if ind.kind == "kernel" {
 			// Only memory limit kills fire without being critical.
 			m.Title = "⚠️ Process killed at its memory limit"
+			break
+		}
+		if ind.kind == "battery_charge" {
+			m.Title, m.Icon = fmt.Sprintf("🔌 Battery charged to %s", ind.value()), "battery-full-charging"
 			break
 		}
 		m.Title = fmt.Sprintf("%s %s %s", icon(ind), name, ind.badWord())
@@ -131,6 +138,8 @@ func advice(ind *indicator) []string {
 	switch ind.kind {
 	case "battery":
 		return []string{ind.reading.Status + ". Connect power."}
+	case "battery_charge":
+		return []string{"You can unplug the charger."}
 	case "kernel":
 		return kernelLines(ind, 3)
 	case "disk_usage":
