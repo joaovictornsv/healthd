@@ -117,3 +117,24 @@ func TestUnplugAt(t *testing.T) {
 		}
 	}
 }
+
+func TestCheckLimits(t *testing.T) {
+	load := func(conf string) (*Config, []string, error) {
+		path := filepath.Join(t.TempDir(), "config.toml")
+		if err := os.WriteFile(path, []byte(conf), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		cfg, _, warnings, err := Load(path)
+		return cfg, warnings, err
+	}
+	cfg, warnings, err := load("[check]\nmemory = 50\n")
+	if err != nil || len(warnings) != 0 {
+		t.Fatalf("err %v, warnings %q", err, warnings)
+	}
+	if got, want := cfg.Check.Limits(), (CheckLimits{Memory: 50, CPU: 80, CPUTemp: 90}); got != want {
+		t.Errorf("limits = %+v, want %+v", got, want)
+	}
+	if _, _, err := load("[check]\ncpu = 0\n"); err == nil {
+		t.Error("a zero limit should be rejected")
+	}
+}

@@ -15,11 +15,13 @@ import (
 	"github.com/joaovictornsv/healthd/internal/tui"
 )
 
-const usage = `Usage: health [flags] [command]
+const usageText = `Usage: health [flags] [command]
 
 Commands:
   (none)                         open the dashboard (status table when not a terminal)
   status                         print current status
+  check [--wait 10m]             is there room for heavy work? exits 0 if yes, 3 if busy
+  top [-n 10]                    what is using the machine, by project and session
   events [id]                    print recent alert events
   snooze <id> <30m|1h|until-resolved>
   unsnooze <id>
@@ -32,7 +34,7 @@ func main() {
 	socket := flag.String("socket", paths.Socket(), "healthd API socket")
 	asJSON := flag.Bool("json", false, "print raw JSON")
 	flag.Usage = func() {
-		fmt.Fprint(os.Stderr, usage)
+		fmt.Fprint(os.Stderr, usageText)
 		flag.PrintDefaults()
 	}
 	flag.Parse()
@@ -49,6 +51,13 @@ func main() {
 		}
 	case "status":
 		err = status(c, *asJSON)
+	case "check":
+		var free bool
+		if free, err = check(args[1:], *asJSON); err == nil && !free {
+			os.Exit(exitBusy)
+		}
+	case "top":
+		err = top(args[1:], *asJSON)
 	case "events":
 		err = events(c, first(args[1:]), *asJSON)
 	case "snooze":

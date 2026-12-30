@@ -28,11 +28,37 @@ On first run `healthd` writes a starter config to `~/.config/healthd/config.toml
 ```sh
 health                          # dashboard (q quits, ? shows keys)
 health status                   # one-shot status table
+health check                    # is there room for heavy work? (exit 0 yes, 3 busy)
+health top                      # what is using the machine, by project and session
 health events                   # past alerts
 health snooze cpu_load 1h       # or 30m, until-resolved
 health unsnooze cpu_load
 health reload                   # re-read config and re-detect hardware
 ```
+
+## Checking before heavy work
+
+`health check` is made for scripts and coding agents that share a machine. It measures for 2 seconds and prints `OK`, or `BUSY` with the reasons and the biggest users. It exits 0 when there is room, 3 when busy, and 1 or 2 when something is wrong.
+
+```sh
+health check --wait 10m && npm test    # wait for room, then run
+health check --json                    # same, for programs
+```
+
+The limits are lower than the alert thresholds, and can be changed:
+
+```toml
+[check]
+memory = 65    # % used
+cpu = 80       # % of all CPUs, right now
+cpu_temp = 90  # °C
+```
+
+It is a check, not a lock: two sessions that check at the same moment can both get `OK`.
+
+`health top` groups processes by git checkout, and by agent session or container when there is one. It only shows program names, never arguments, since those can hold passwords and keys.
+
+Both read `/proc` directly and don't need `healthd` to be running.
 
 ## Unplug reminder
 

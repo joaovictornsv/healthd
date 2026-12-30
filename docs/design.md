@@ -218,6 +218,11 @@ fire_at = 90
 # enabled = true
 # delay = "3m"
 # notify_when_clean = true
+
+[check]                   # limits for "health check"
+# memory = 65
+# cpu = 80
+# cpu_temp = 90
 ```
 
 Every indicator section accepts `enabled`, `fire_at`, `for`, `resolve_at`, `critical_at`, `critical_for`.
@@ -354,6 +359,8 @@ Active alerts on top, past alert events from SQLite below. Answers "what happene
 - `healthd install-service`: write and enable the `systemd --user` unit
 - `health`: open the TUI
 - `health status`: one-shot status table (scripts, quick checks)
+- `health check [--wait 10m]`: is there room for heavy work? Exits 0 if yes, 3 if busy. Reads `/proc` directly (no daemon needed) and uses current CPU use, since the load average reacts too late
+- `health top [-n 10]`: what is using the machine, by git checkout and agent session or container. Program names only, never arguments (they can hold secrets)
 - `health snooze <id> <30m|1h|until-resolved>` / `health unsnooze <id>`
 
 ## Installation

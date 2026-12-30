@@ -107,6 +107,27 @@ func (b BootSummary) DelayOrDefault() time.Duration {
 
 func (b BootSummary) NotifyClean() bool { return b.NotifyWhenClean == nil || *b.NotifyWhenClean }
 
+// Check holds the limits of "health check": at or above any of them, new
+// heavy work should wait.
+type Check struct {
+	Memory  *float64 `toml:"memory"`
+	CPU     *float64 `toml:"cpu"`
+	CPUTemp *float64 `toml:"cpu_temp"`
+}
+
+// CheckLimits are the check limits with defaults filled in.
+type CheckLimits struct{ Memory, CPU, CPUTemp float64 }
+
+func (c Check) Limits() CheckLimits {
+	l := CheckLimits{Memory: 65, CPU: 80, CPUTemp: 90}
+	for dst, v := range map[*float64]*float64{&l.Memory: c.Memory, &l.CPU: c.CPU, &l.CPUTemp: c.CPUTemp} {
+		if v != nil {
+			*dst = *v
+		}
+	}
+	return l
+}
+
 type Notify struct {
 	Enabled *bool `toml:"enabled"`
 	Sound   *bool `toml:"sound"`
@@ -131,6 +152,7 @@ type Config struct {
 	Swap      Threshold `toml:"swap"`
 	DiskUsage DiskUsage `toml:"disk_usage"`
 	Kernel    Kernel    `toml:"kernel"`
+	Check     Check     `toml:"check"`
 }
 
 func Default() *Config {
@@ -163,6 +185,9 @@ func Load(path string) (cfg *Config, exists bool, warnings []string, err error) 
 	}
 	if v := cfg.Battery.UnplugAt; v != nil && (*v <= 0 || *v > 100) {
 		return nil, true, nil, fmt.Errorf("battery.unplug_at must be above 0 and at most 100")
+	}
+	if l := cfg.Check.Limits(); l.Memory <= 0 || l.CPU <= 0 || l.CPUTemp <= 0 {
+		return nil, true, nil, fmt.Errorf("check limits must be above 0")
 	}
 	if cfg.Kernel.BootSummary.DelayOrDefault() < 0 {
 		return nil, true, nil, fmt.Errorf("kernel.boot_summary.delay must not be negative")
