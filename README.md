@@ -1,6 +1,6 @@
 # healthd
 
-A small health monitor for Linux machines. A background service watches a few key indicators (battery, temperatures, CPU load, memory, swap, disk usage, kernel errors) and sends a desktop notification when something goes wrong. A terminal dashboard shows the current state and recent history.
+A small health monitor for Linux machines. A background service watches a few key indicators (battery, temperatures, CPU load, memory, swap, disk usage, kernel errors) and sends a desktop notification when something goes wrong. A panel icon shows whether anything is wrong right now, and a terminal dashboard shows the current state and recent history.
 
 ## Parts
 
@@ -59,6 +59,19 @@ It is a check, not a lock: two sessions that check at the same moment can both g
 `health top` groups processes by git checkout, and by agent session or container when there is one. It only shows program names, never arguments, since those can hold passwords and keys.
 
 Both read `/proc` directly and don't need `healthd` to be running.
+
+## Panel icon
+
+The icon shows whether something is wrong right now: a heart when all is good, an amber triangle for a warning, a red octagon for a critical alert, and a dimmed heart with a "z" when every active alert is snoozed. Click it to see and snooze active alerts, see what was resolved in the last day, or open the dashboard.
+
+It needs a panel that supports StatusNotifierItem: Cinnamon, KDE and most others do; GNOME needs the AppIndicator extension. Without one, `healthd` only sends notifications.
+
+```toml
+[tray]
+show = "alerts"            # only while an alert is active; default "always"
+terminal = ["kitty", "-e"] # for "Open dashboard"; default: the desktop's terminal
+# enabled = false          # no icon
+```
 
 ## Unplug reminder
 

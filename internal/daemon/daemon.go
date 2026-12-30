@@ -23,6 +23,7 @@ import (
 	"github.com/joaovictornsv/healthd/internal/metrics"
 	"github.com/joaovictornsv/healthd/internal/notify"
 	"github.com/joaovictornsv/healthd/internal/store"
+	"github.com/joaovictornsv/healthd/internal/tray"
 )
 
 const (
@@ -65,7 +66,10 @@ type Daemon struct {
 	boot      *bootCheck
 	procs     *metrics.ProcSampler
 
+	tray *tray.Tray
+
 	reloadMu sync.Mutex // serializes reloads
+	trayMu   sync.Mutex // serializes tray updates
 
 	mu        sync.Mutex // guards everything below
 	cfg       *config.Config
@@ -78,7 +82,9 @@ type Daemon struct {
 }
 
 func New(opts Options) *Daemon {
-	return &Daemon{opts: opts, procs: metrics.NewProcSampler()}
+	d := &Daemon{opts: opts, procs: metrics.NewProcSampler()}
+	d.tray = tray.New(d.openDashboard)
+	return d
 }
 
 func (d *Daemon) Run(ctx context.Context) error {
@@ -112,6 +118,7 @@ func (d *Daemon) Run(ctx context.Context) error {
 
 	srv := d.serve(ln)
 	defer srv.close()
+	go d.tray.Run(ctx)
 
 	hup := make(chan os.Signal, 1)
 	signal.Notify(hup, syscall.SIGHUP)
@@ -133,6 +140,7 @@ func (d *Daemon) Run(ctx context.Context) error {
 			return nil
 		case <-sample.C:
 			d.tick(time.Now())
+			d.updateTray()
 			sample.Reset(d.interval())
 		case <-maintain.C:
 			if err := st.Maintain(time.Now()); err != nil {
@@ -142,6 +150,7 @@ func (d *Daemon) Run(ctx context.Context) error {
 			if err := d.Reload(); err != nil {
 				slog.Error("reload failed, keeping previous config", "err", err)
 			}
+			d.updateTray()
 		}
 	}
 }
@@ -460,6 +469,18 @@ func (d *Daemon) snooze(id, duration string) error {
 		if ind.id == id {
 			ind.snoozedUntil, ind.snoozeUntilResolved = until, untilResolved
 			slog.Info("snoozed", "indicator", id, "duration", duration)
+			return nil
+		}
+	}
+	return errUnknownIndicator(id)
+}
+
+func (d *Daemon) unsnooze(id string) error {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	for _, ind := range d.inds {
+		if ind.id == id {
+			ind.snoozedUntil, ind.snoozeUntilResolved = time.Time{}, false
 			return nil
 		}
 	}

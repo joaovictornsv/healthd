@@ -28,6 +28,7 @@ healthd (background service)
   ├─ samples every 10s
   ├─ one alert engine: OK → PENDING → FIRING → RESOLVED
   ├─ notifications over D-Bus (with sound)
+  ├─ panel icon over D-Bus (active alerts, snooze)
   ├─ history: in-memory ring buffer (live view) + SQLite (persisted)
   └─ HTTP/JSON API on a unix socket
 
@@ -43,7 +44,7 @@ health (client)
 
 - **Go:** single static binary (no cgo), low idle cost
 - Metrics read directly from `/proc` and `/sys` (no metrics library needed on Linux)
-- **godbus/dbus:** notifications
+- **godbus/dbus:** notifications and the panel icon
 - **modernc.org/sqlite:** history (pure Go, keeps the binary static)
 - **BurntSushi/toml:** config
 - **Bubble Tea + Lipgloss:** TUI
@@ -119,6 +120,17 @@ Repeat interval: 10 minutes. The status API reports where each threshold came fr
 - Sound: one sound for firing, one for critical, one for resolved. Built-in sounds (Ogg Vorbis) are embedded in the binary, so nothing needs installing; they are copied to `$XDG_CACHE_HOME/healthd/sounds/` the first time they play, since players need a file. Each can be replaced in the config by any audio file. healthd plays the file itself (`pw-play`, then `paplay`, `ffplay`, `canberra-gtk-play`, moving on if one can't decode it) and sends the `suppress-sound` hint so the notification server doesn't add its own.
 - CPU load, memory and swap notifications include the top processes.
 
+## Panel icon
+
+A notification says something just happened; the icon says whether it is still happening.
+
+- `healthd` speaks StatusNotifierItem and dbusmenu itself over D-Bus: no GUI toolkit, no extra process. It registers again when the panel restarts, and waits quietly when there is no tray.
+- The icon follows the worst active alert that isn't snoozed: OK, warning or critical. When all active alerts are snoozed it is dimmed. Each level has its own shape as well as colour, and nothing blinks. The images are drawn in code.
+- The unplug reminder is listed in the menu but doesn't change the icon: it isn't a problem, and it stays active for as long as the charger is connected.
+- Menu: active alerts (each with snooze options), up to 3 indicators that recovered in the last 24 hours, and "Open dashboard".
+- The item lives under `/org/ayatana/NotificationItem/`, because Cinnamon only opens the menu on a left click for items there.
+- "Open dashboard" runs `health` in the desktop's default terminal through `systemd-run --user`, so the window has the current session environment and survives a `healthd` restart. Without systemd it starts the terminal directly.
+
 ## Kernel errors
 
 Kernel messages that match a pattern count. Each pattern has a priority: it only matches messages at that priority or worse, so a pattern can look at warnings without every other pattern flooding on them. Patterns are case-insensitive.
@@ -192,6 +204,11 @@ sound = true
 # firing_sound = "sounds/firing.mp3"   # relative to this file's folder; "~" works too
 # critical_sound = "sounds/critical.mp3"
 # resolved_sound = "sounds/resolved.mp3"
+
+[tray]
+# enabled = true
+# show = "always"         # or "alerts"
+# terminal = ["kitty", "-e"]
 
 [cpu_temp]
 # sensor = "coretemp"     # hwmon name; detected automatically
@@ -376,7 +393,7 @@ Active alerts on top, past alert events from SQLite below. Answers "what happene
 - Monitoring multiple machines
 - Plugin system
 
-Possible later add-ons: a tray icon that changes colour when an alert is active; swap activity (pages in/out per second) as a memory-pressure signal.
+Possible later add-ons: swap activity (pages in/out per second) as a memory-pressure signal.
 
 ## Open questions
 
